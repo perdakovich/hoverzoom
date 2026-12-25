@@ -5,7 +5,32 @@ var hoverZoomPlugins = hoverZoomPlugins || [],
     debug = false,
     logger = new Logger(),
     hls = null, // https://github.com/video-dev/hls.js/
+    hlsLoadPromise = null,
     fmp4Data = { 'audio': [], 'video': [], 'audiovideo': [] };
+
+function ensureHlsLoaded() {
+    if (typeof Hls !== 'undefined') {
+        return Promise.resolve(true);
+    }
+    if (!hlsLoadPromise) {
+        hlsLoadPromise = new Promise(resolve => {
+            try {
+                chrome.runtime.sendMessage({action: 'loadHls'}, loaded => {
+                    const ok = !chrome.runtime.lastError && loaded && typeof Hls !== 'undefined';
+                    if (!ok) {
+                        hlsLoadPromise = null;
+                    }
+                    resolve(ok);
+                });
+            } catch (error) {
+                cLog(error);
+                hlsLoadPromise = null;
+                resolve(false);
+            }
+        });
+    }
+    return hlsLoadPromise;
+}
 
 function cLog(msg) {
     if (debug && msg) {
@@ -976,6 +1001,7 @@ var hoverZoom = {
                     if (hls) {
                         hls.detachMedia();
                         hls.destroy(); // free resources
+                        hls = null;
                     }
                     el.pause();
                     el.src = '';
@@ -1755,6 +1781,8 @@ var hoverZoom = {
                         return;
                     }
 
+                    const loadToken = currentSrcToken;
+                    const playlistUrl = srcDetails.url;
                     const video = document.createElement('video');
                     video.style.width = 0;
                     video.style.height = 0;
@@ -1765,10 +1793,17 @@ var hoverZoom = {
                     video.volume = options.videoVolume;
                     imgFullSize = $(video).appendTo(hz.hzViewer);
                     video.style.pointerEvents = viewerLocked ? 'auto' : 'none';
-                    hls = new Hls({
-                        debug: debug,
-                        autoStartLoad: false,
-                    });
+
+                    const startHlsPlayback = () => {
+                        if (hls) {
+                            hls.detachMedia();
+                            hls.destroy();
+                            hls = null;
+                        }
+                        hls = new Hls({
+                            debug: debug,
+                            autoStartLoad: false,
+                        });
 
                     // MP4 buffering
                     // ref: https://github.com/huzhlei/DASH-to-HLS-Playback
@@ -2001,8 +2036,9 @@ var hoverZoom = {
                         hls.startLoad();
                     });
 
-                    hls.loadSource(srcDetails.url);
+                    hls.loadSource(playlistUrl);
                     hls.attachMedia(video);
+                    };
 
                     video.addEventListener('error', srcFullSizeOnError);
                     video.addEventListener('loadedmetadata', function() {
@@ -2032,6 +2068,24 @@ var hoverZoom = {
                             });
                         }
                     });
+
+                    if (typeof Hls !== 'undefined') {
+                        startHlsPlayback();
+                    } else {
+                        ensureHlsLoaded().then(loaded => {
+                            if (loadToken !== currentSrcToken || !imgFullSize || imgFullSize[0] !== video) {
+                                return;
+                            }
+                            if (!loaded) {
+                                cLog('Failed to load hls.js');
+                                loading = false;
+                                hz.currentLink = null;
+                                closeHoverZoomViewer(true);
+                                return;
+                            }
+                            startHlsPlayback();
+                        });
+                    }
                 } else {
                     hz.hzViewer.hzContainer = $('<div id="hzContainer"/>').css(hz.hzContainerCss).appendTo(hz.hzViewer);
                     imgFullSize = $('<img style="border: none" />').appendTo(hz.hzViewer.hzContainer).on('load', srcFullSizeOnLoad).on('error', srcFullSizeOnError).css('pointer-events', 'none').attr('src', srcDetails.url);

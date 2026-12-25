@@ -85,7 +85,6 @@
                 "js/common.js",
                 "plugins/default.js",
                 "js/hoverzoom.js",
-                "js/hls.js",
                 "js/findMatchingBracket.js"
             ],
             "matches": [

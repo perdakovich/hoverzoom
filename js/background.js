@@ -230,6 +230,27 @@ async function onMessage(message, sender, sendResponse) {
         case 'isImageBanned':
             sendResponse(await isImageBanned(message));
             break;
+        case 'loadHls': {
+            if (!sender.tab || sender.tab.id === undefined) {
+                sendResponse(false);
+                break;
+            }
+            const target = { tabId: sender.tab.id };
+            if (typeof sender.frameId === 'number') {
+                target.frameIds = [sender.frameId];
+            }
+            try {
+                await chrome.scripting.executeScript({
+                    target,
+                    files: ['js/hls.js']
+                });
+                sendResponse(true);
+            } catch (error) {
+                cLog(error);
+                sendResponse(false);
+            }
+            break;
+        }
     }
 }
 
